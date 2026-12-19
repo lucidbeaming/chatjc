@@ -29,6 +29,14 @@ const envSchema = z
     RAG_CHUNK_SIZE: z.coerce.number().default(1000),
     RAG_CHUNK_OVERLAP: z.coerce.number().default(200),
     RAG_TOP_K: z.coerce.number().default(4),
+    // Links the bot may include in a response, besides any URL that appears
+    // in the context documents. A bare domain allows its subdomains and all
+    // paths; a domain with a path allows that path and anything below it.
+    ALLOWED_LINK_PREFIXES: z
+      .string()
+      .default(
+        "joshuacurry.dev,github.com/lucidbeaming,linkedin.com/in/lucidbeaming",
+      ),
   })
   .superRefine((data, ctx) => {
     if (data.LLM_BACKEND === "mistral-langchain" && !data.MISTRAL_API_KEY) {

@@ -224,6 +224,7 @@ All configuration is via environment variables (`.env` is loaded at startup). `.
 | `RAG_CHUNK_SIZE` | No | `1000` | Characters per chunk |
 | `RAG_CHUNK_OVERLAP` | No | `200` | Overlap between chunks |
 | `RAG_TOP_K` | No | `4` | Chunks retrieved per question |
+| `ALLOWED_LINK_PREFIXES` | No | `joshuacurry.dev,github.com/lucidbeaming,linkedin.com/in/lucidbeaming` | Links a response may contain, besides URLs found in the context files; others are removed |
 | `API_URL` | No | `http://localhost:$PORT` | Server URL for `npm run chat` only |
 
 ### LLM backends
@@ -239,11 +240,11 @@ That's why `package.json` includes both the Mistral and OpenAI SDKs: each one is
 ## How it works
 
 1. **Startup:** every `.md` file in `CONTEXT_DIR` is split into overlapping chunks (`RAG_CHUNK_SIZE` / `RAG_CHUNK_OVERLAP`), embedded, and kept in an in-memory vector store.
-2. **Request:** `POST /api/chat` passes API-key auth, CSRF protection and the rate limiter. The input is then normalized and checked against prompt-injection patterns.
+2. **Request:** `POST /api/chat` passes API-key auth, CSRF protection and the rate limiter. The input is then normalized and checked against prompt-injection patterns. Rejected requests are recorded in the `guardrail_events` table with the rule that matched.
 3. **Retrieval:** the `RAG_TOP_K` most similar chunks are retrieved by cosine similarity and passed to the model with the session's earlier messages and a system prompt that limits answers to the context.
-4. **Response:** the output is checked and truncated to `MAX_RESPONSE_LENGTH`, and both sides of the exchange are stored in SQLite under the session ID.
+4. **Response:** email addresses, phone numbers and street addresses are replaced, links outside `ALLOWED_LINK_PREFIXES` and the context files are removed (each change is recorded in `guardrail_events`), the text is truncated to `MAX_RESPONSE_LENGTH`, and both sides of the exchange are stored in SQLite under the session ID.
 
-Source layout: `src/routes` (HTTP), `src/middleware` (auth, rate limit, security), `src/services` (`rag.ts`, `llm.ts`, `guardrails.ts`), `src/db` (SQLite).
+Source layout: `src/routes` (HTTP), `src/middleware` (auth, rate limit, security), `src/services` (`rag.ts`, `llm.ts`, `guardrails.ts`, `outputFilter.ts`), `src/db` (SQLite).
 
 ## Testing
 

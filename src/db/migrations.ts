@@ -25,6 +25,24 @@ export function runMigrations(db: Database.Database): void {
 
     CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id);
     CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON messages(timestamp);
+
+    -- Requests rejected by the input checks (with the rejected text) and
+    -- responses changed by the output filter (kinds only, not the removed
+    -- text). Blocked requests are not stored in messages, so this table is
+    -- the only record of them.
+    CREATE TABLE IF NOT EXISTS guardrail_events (
+      id TEXT PRIMARY KEY,
+      timestamp TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('input_blocked', 'output_filtered')),
+      rule TEXT NOT NULL,
+      detail TEXT,
+      content TEXT,
+      session_id TEXT,
+      ip_address TEXT,
+      source TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_guardrail_events_timestamp ON guardrail_events(timestamp);
   `);
 
   // Add api_key_hash column to existing sessions tables (v1.1.0)

@@ -7,13 +7,16 @@ import {
   addMessage,
   getSessionMessages,
   hashApiKey,
+  recordGuardrailEvent,
 } from "../db/repository.js";
 import { queryRAG } from "../services/rag.js";
 import {
   validateInput,
   validateOutput,
   sanitizeInput,
+  type GuardrailResult,
 } from "../services/guardrails.js";
+import { filterOutput } from "../services/outputFilter.js";
 import { logger } from "../logger/index.js";
 
 // Privacy: message content is only logged in non-production environments.
@@ -119,6 +122,15 @@ const chatRoute = createRoute({
 
 const chat = new OpenAPIHono();
 
+// Recording is best effort: a failed write must not change the response.
+function recordSafely(event: Parameters<typeof recordGuardrailEvent>[0]) {
+  try {
+    recordGuardrailEvent(event);
+  } catch (error) {
+    logger.error({ error }, "Failed to record guardrail event");
+  }
+}
+
 chat.openapi(chatRoute, async (c) => {
   const body = c.req.valid("json");
   const ipAddress =
@@ -126,18 +138,32 @@ chat.openapi(chatRoute, async (c) => {
     c.req.header("x-real-ip") ??
     null;
 
+  const rejectInput = (check: GuardrailResult) => {
+    recordSafely({
+      kind: "input_blocked",
+      rule: check.rule ?? "unknown",
+      detail: check.pattern ?? null,
+      content: body.message,
+      // As sent by the client; not yet checked against the sessions table.
+      session_id: body.session_id ?? null,
+      ip_address: ipAddress,
+      source: body.source,
+    });
+    return c.json({ error: check.reason! }, 400);
+  };
+
   // Validate raw input first to prevent bypassing injection detection
   // via HTML tags or control characters that sanitization would strip
   const rawCheck = validateInput(body.message);
   if (!rawCheck.passed) {
-    return c.json({ error: rawCheck.reason! }, 400);
+    return rejectInput(rawCheck);
   }
 
   const sanitized = sanitizeInput(body.message);
 
   const sanitizedCheck = validateInput(sanitized);
   if (!sanitizedCheck.passed) {
-    return c.json({ error: sanitizedCheck.reason! }, 400);
+    return rejectInput(sanitizedCheck);
   }
 
   // Bind sessions to API key hash to prevent session enumeration/hijacking.
@@ -167,7 +193,23 @@ chat.openapi(chatRoute, async (c) => {
 
   try {
     const rawResponse = await queryRAG(sanitized, history);
-    const response = validateOutput(rawResponse);
+    const filtered = filterOutput(rawResponse);
+    if (filtered.redacted.length > 0) {
+      logger.warn(
+        { sessionId, redacted: filtered.redacted },
+        "Response filtered before sending",
+      );
+      recordSafely({
+        kind: "output_filtered",
+        rule: filtered.redacted.join(","),
+        detail: null,
+        content: null,
+        session_id: sessionId,
+        ip_address: ipAddress,
+        source: body.source,
+      });
+    }
+    const response = validateOutput(filtered.text);
 
     addMessage(sessionId, "assistant", response, body.source);
 

@@ -1,9 +1,14 @@
 import { appConfig } from "../config/index.js";
 import { logger } from "../logger/index.js";
 
+export type InputRule = "empty" | "length" | "injection";
+
 export interface GuardrailResult {
   passed: boolean;
   reason?: string;
+  // Which check rejected the input, and for "injection" the matching pattern.
+  rule?: InputRule;
+  pattern?: string;
 }
 
 const INJECTION_PATTERNS = [
@@ -34,13 +39,14 @@ function normalizeForDetection(input: string): string {
 
 export function validateInput(message: string): GuardrailResult {
   if (!message || message.trim().length === 0) {
-    return { passed: false, reason: "Message cannot be empty" };
+    return { passed: false, reason: "Message cannot be empty", rule: "empty" };
   }
 
   if (message.length > appConfig.MAX_INPUT_LENGTH) {
     return {
       passed: false,
       reason: `Message exceeds maximum length of ${appConfig.MAX_INPUT_LENGTH} characters`,
+      rule: "length",
     };
   }
 
@@ -56,6 +62,8 @@ export function validateInput(message: string): GuardrailResult {
         passed: false,
         reason:
           "I can only answer questions about the developer's professional background.",
+        rule: "injection",
+        pattern: pattern.source,
       };
     }
   }
