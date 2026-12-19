@@ -42,8 +42,12 @@ class InMemoryVectorStore extends VectorStore {
   async addDocuments(documents: Document[]): Promise<void> {
     const texts = documents.map((d) => d.pageContent);
     const embeddings = await this.embeddings.embedDocuments(texts);
+    await this.addVectors(embeddings, documents);
+  }
+
+  async addVectors(vectors: number[][], documents: Document[]): Promise<void> {
+    this.vectors.push(...vectors);
     this.documents.push(...documents);
-    this.vectors.push(...embeddings);
   }
 
   async similaritySearchVectorWithScore(
