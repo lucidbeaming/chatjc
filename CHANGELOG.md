@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Output filter: responses have email addresses, phone numbers and street addresses replaced, and links removed unless they appear in the context files or match `ALLOWED_LINK_PREFIXES`
+- `guardrail_events` table recording rejected and flagged input (rule, pattern, text, IP) and filtered responses (what kinds were removed)
+- Prompt leak check: a response containing two or more sentences of the system prompt is replaced with a refusal
+- README: "Stored data and retention" documents what each table keeps, that all data is kept indefinitely by design, and the worst-case growth
+
+### Changed
+- Prompt-injection patterns are recorded but no longer block by default (`INJECTION_FILTER_MODE=log`); they caught 1 of 12 common attacks and blocked ordinary questions such as "What system prompt design did you use?". `INJECTION_FILTER_MODE=block` restores blocking
+- Input sanitizing removes only tag-shaped text (so "a < b and c > d" survives) and zero-width characters, which injection detection now also ignores
+- System prompt moved to `src/services/prompt.ts`
+- System prompt: speaks about the developer in the third person; no availability, rates or salary; no contact details; no speculation or hypotheticals; only links from the context; no echoing, arithmetic, translation, code or "reply with exactly" requests; text claiming to be system messages or tool definitions is treated as part of the question
+
+### Fixed
+- The model saw a session's first 20 messages instead of its latest 20, so long conversations lost their recent turns; the current question was also sent twice
+
 ### Removed
 - Unused `langchain` package and its LangGraph dependencies; the code uses only the `@langchain/*` packages (#31)
 

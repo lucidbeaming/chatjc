@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 import { createHash } from "crypto";
 import { getDb } from "./client.js";
-import type { Message, Session } from "../types/index.js";
+import type { GuardrailEvent, Message, Session } from "../types/index.js";
 
 // Hash API keys before storing to avoid persisting raw secrets in the database.
 // Sessions are bound to the key hash so only the original client can reuse them.
@@ -80,10 +80,44 @@ export function getSessionMessages(
   limit: number = 20,
 ): Message[] {
   const db = getDb();
+  // The most recent `limit` messages, oldest first.
   return db
     .prepare(
-      `SELECT * FROM messages WHERE session_id = ?
-       ORDER BY timestamp ASC LIMIT ?`,
+      `SELECT * FROM (
+         SELECT *, rowid AS seq FROM messages WHERE session_id = ?
+         ORDER BY timestamp DESC, seq DESC LIMIT ?
+       ) ORDER BY timestamp ASC, seq ASC`,
     )
     .all(sessionId, limit) as Message[];
+}
+
+// Rejected input is stored up to this many characters; an oversized message
+// is recorded by its start, which is enough to see what it was.
+const MAX_EVENT_CONTENT = 2000;
+
+export function recordGuardrailEvent(
+  event: Omit<GuardrailEvent, "id" | "timestamp">,
+): void {
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO guardrail_events (id, timestamp, kind, rule, detail, content, session_id, ip_address, source)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    uuidv4(),
+    new Date().toISOString(),
+    event.kind,
+    event.rule,
+    event.detail,
+    event.content?.slice(0, MAX_EVENT_CONTENT) ?? null,
+    event.session_id,
+    event.ip_address,
+    event.source,
+  );
+}
+
+export function getGuardrailEvents(limit: number = 100): GuardrailEvent[] {
+  const db = getDb();
+  return db
+    .prepare(`SELECT * FROM guardrail_events ORDER BY timestamp DESC LIMIT ?`)
+    .all(limit) as GuardrailEvent[];
 }

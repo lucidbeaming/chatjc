@@ -214,6 +214,7 @@ All configuration is via environment variables (`.env` is loaded at startup). `.
 | `RATE_LIMIT_MAX` | No | `20` | Max chat requests per window |
 | `RATE_LIMIT_WINDOW_MS` | No | `60000` | Rate-limit window in ms |
 | `MAX_INPUT_LENGTH` | No | `500` | Max user message length (chars) |
+| `INJECTION_FILTER_MODE` | No | `log` | `log` records messages matching prompt-injection patterns and answers them; `block` rejects them with a 400 |
 | `MAX_RESPONSE_LENGTH` | No | `2000` | Responses are truncated to this many characters |
 | `MAX_RESPONSE_TOKENS` | No | `600` | Max tokens the model may generate |
 | `MISTRAL_CHAT_MODEL` | No | `mistral-small-latest` | Chat model for `mistral-langchain` |
@@ -224,6 +225,7 @@ All configuration is via environment variables (`.env` is loaded at startup). `.
 | `RAG_CHUNK_SIZE` | No | `1000` | Characters per chunk |
 | `RAG_CHUNK_OVERLAP` | No | `200` | Overlap between chunks |
 | `RAG_TOP_K` | No | `4` | Chunks retrieved per question |
+| `ALLOWED_LINK_PREFIXES` | No | `joshuacurry.dev,github.com/lucidbeaming,linkedin.com/in/lucidbeaming` | Links a response may contain, besides URLs found in the context files; others are removed |
 | `API_URL` | No | `http://localhost:$PORT` | Server URL for `npm run chat` only |
 
 ### LLM backends
@@ -239,11 +241,23 @@ That's why `package.json` includes both the Mistral and OpenAI SDKs: each one is
 ## How it works
 
 1. **Startup:** every `.md` file in `CONTEXT_DIR` is split into overlapping chunks (`RAG_CHUNK_SIZE` / `RAG_CHUNK_OVERLAP`), embedded, and kept in an in-memory vector store.
-2. **Request:** `POST /api/chat` passes API-key auth, CSRF protection and the rate limiter. The input is then normalized and checked against prompt-injection patterns.
-3. **Retrieval:** the `RAG_TOP_K` most similar chunks are retrieved by cosine similarity and passed to the model with the session's earlier messages and a system prompt that limits answers to the context.
-4. **Response:** the output is checked and truncated to `MAX_RESPONSE_LENGTH`, and both sides of the exchange are stored in SQLite under the session ID.
+2. **Request:** `POST /api/chat` passes API-key auth, CSRF protection and the rate limiter. The input is then normalized and checked against prompt-injection patterns. A match is recorded in the `guardrail_events` table and, by default, still answered (`INJECTION_FILTER_MODE`); empty and oversized messages are rejected and recorded.
+3. **Retrieval:** the `RAG_TOP_K` most similar chunks are retrieved by cosine similarity and passed to the model with the session's last 20 messages and a system prompt that limits answers to the context.
+4. **Response:** a response that recites the system prompt is replaced with a refusal; email addresses, phone numbers and street addresses are replaced, links outside `ALLOWED_LINK_PREFIXES` and the context files are removed (each change is recorded in `guardrail_events`), the text is truncated to `MAX_RESPONSE_LENGTH`, and both sides of the exchange are stored in SQLite under the session ID.
 
-Source layout: `src/routes` (HTTP), `src/middleware` (auth, rate limit, security), `src/services` (`rag.ts`, `llm.ts`, `guardrails.ts`), `src/db` (SQLite).
+### Stored data and retention
+
+Everything is kept indefinitely, on purpose: the database is the record used to review how the chatbot is used and attacked. There is no cleanup job.
+
+| Table | What it holds |
+|---|---|
+| `sessions` | Session ID, source, the client IP (when the caller forwards it), created/last-active times |
+| `messages` | Every question and answer, with the client IP on user messages |
+| `guardrail_events` | Rejected (`input_blocked`) and pattern-matched (`input_flagged`) messages with their text (first 2,000 characters) and IP; filtered responses (`output_filtered`) with only the kinds removed, never the removed text |
+
+Growth is bounded by the request limits in front of it. A request adds at most two `messages` rows (a question of up to `MAX_INPUT_LENGTH` characters and an answer of up to `MAX_RESPONSE_LENGTH`) and one `guardrail_events` row, about 5 KB in the worst case. With the joshuacurry.dev proxy's limit of 500 chat requests a day, that is at most about 2.5 MB a day; actual use has been tens of messages a month. If a deployment needs a retention period, delete old rows by time: `timestamp` in `messages` and `guardrail_events` (both indexed), `last_active_at` in `sessions`.
+
+Source layout: `src/routes` (HTTP), `src/middleware` (auth, rate limit, security), `src/services` (`rag.ts`, `llm.ts`, `guardrails.ts`, `outputFilter.ts`), `src/db` (SQLite).
 
 ## Testing
 

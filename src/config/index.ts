@@ -19,6 +19,9 @@ const envSchema = z
     RATE_LIMIT_MAX: z.coerce.number().default(20),
     RATE_LIMIT_WINDOW_MS: z.coerce.number().default(60000),
     MAX_INPUT_LENGTH: z.coerce.number().default(500),
+    // "log" records injection-pattern matches and lets the message through;
+    // "block" rejects them with a 400.
+    INJECTION_FILTER_MODE: z.enum(["log", "block"]).default("log"),
     MAX_RESPONSE_LENGTH: z.coerce.number().default(2000),
     MAX_RESPONSE_TOKENS: z.coerce.number().default(600),
     MISTRAL_CHAT_MODEL: z.string().default("mistral-small-latest"),
@@ -29,6 +32,14 @@ const envSchema = z
     RAG_CHUNK_SIZE: z.coerce.number().default(1000),
     RAG_CHUNK_OVERLAP: z.coerce.number().default(200),
     RAG_TOP_K: z.coerce.number().default(4),
+    // Links the bot may include in a response, besides any URL that appears
+    // in the context documents. A bare domain allows its subdomains and all
+    // paths; a domain with a path allows that path and anything below it.
+    ALLOWED_LINK_PREFIXES: z
+      .string()
+      .default(
+        "joshuacurry.dev,github.com/lucidbeaming,linkedin.com/in/lucidbeaming",
+      ),
   })
   .superRefine((data, ctx) => {
     if (data.LLM_BACKEND === "mistral-langchain" && !data.MISTRAL_API_KEY) {
