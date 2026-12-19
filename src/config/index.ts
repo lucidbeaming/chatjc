@@ -19,6 +19,9 @@ const envSchema = z
     RATE_LIMIT_MAX: z.coerce.number().default(20),
     RATE_LIMIT_WINDOW_MS: z.coerce.number().default(60000),
     MAX_INPUT_LENGTH: z.coerce.number().default(500),
+    // "log" records injection-pattern matches and lets the message through;
+    // "block" rejects them with a 400.
+    INJECTION_FILTER_MODE: z.enum(["log", "block"]).default("log"),
     MAX_RESPONSE_LENGTH: z.coerce.number().default(2000),
     MAX_RESPONSE_TOKENS: z.coerce.number().default(600),
     MISTRAL_CHAT_MODEL: z.string().default("mistral-small-latest"),

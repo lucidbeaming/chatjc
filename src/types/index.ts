@@ -24,7 +24,7 @@ export interface Message {
 export interface GuardrailEvent {
   id: string;
   timestamp: string;
-  kind: "input_blocked" | "output_filtered";
+  kind: "input_blocked" | "input_flagged" | "output_filtered";
   rule: string;
   detail: string | null;
   content: string | null;

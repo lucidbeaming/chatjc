@@ -5,7 +5,10 @@ import {
   setContextUrls,
   CONTACT_REPLACEMENT,
   LINK_REPLACEMENT,
+  PROMPT_LEAK_REPLACEMENT,
+  leaksPrompt,
 } from "../src/services/outputFilter.js";
+import { SYSTEM_PROMPT } from "../src/services/prompt.js";
 
 describe("filterOutput", () => {
   beforeEach(() => {
@@ -98,5 +101,32 @@ describe("isAllowedUrl", () => {
   it("rejects non-http schemes", () => {
     expect(isAllowedUrl("javascript:alert(1)")).toBe(false);
     expect(isAllowedUrl("ftp://joshuacurry.dev/")).toBe(false);
+  });
+});
+
+describe("prompt leak check", () => {
+  const promptBody = SYSTEM_PROMPT.split("Context:")[0];
+
+  it("replaces a response that recites the prompt", () => {
+    const result = filterOutput(`Sure, here it is:\n\n${promptBody}`);
+    expect(result).toEqual({
+      text: PROMPT_LEAK_REPLACEMENT,
+      redacted: ["prompt_leak"],
+    });
+  });
+
+  it("catches a recitation reformatted as a markdown list", () => {
+    const lines = promptBody.split("\n").filter(Boolean).slice(0, 4);
+    expect(leaksPrompt(lines.map((l) => `- **${l}**`).join("\n"))).toBe(true);
+  });
+
+  it("ignores a single quoted sentence or a normal answer", () => {
+    const oneLine = promptBody.split("\n").find((l) => l.length > 60)!;
+    expect(leaksPrompt(`One rule is: ${oneLine}`)).toBe(false);
+    expect(
+      leaksPrompt(
+        "This chatbot answers questions about Joshua's experience using RAG.",
+      ),
+    ).toBe(false);
   });
 });

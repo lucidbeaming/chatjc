@@ -214,6 +214,7 @@ All configuration is via environment variables (`.env` is loaded at startup). `.
 | `RATE_LIMIT_MAX` | No | `20` | Max chat requests per window |
 | `RATE_LIMIT_WINDOW_MS` | No | `60000` | Rate-limit window in ms |
 | `MAX_INPUT_LENGTH` | No | `500` | Max user message length (chars) |
+| `INJECTION_FILTER_MODE` | No | `log` | `log` records messages matching prompt-injection patterns and answers them; `block` rejects them with a 400 |
 | `MAX_RESPONSE_LENGTH` | No | `2000` | Responses are truncated to this many characters |
 | `MAX_RESPONSE_TOKENS` | No | `600` | Max tokens the model may generate |
 | `MISTRAL_CHAT_MODEL` | No | `mistral-small-latest` | Chat model for `mistral-langchain` |
@@ -240,9 +241,9 @@ That's why `package.json` includes both the Mistral and OpenAI SDKs: each one is
 ## How it works
 
 1. **Startup:** every `.md` file in `CONTEXT_DIR` is split into overlapping chunks (`RAG_CHUNK_SIZE` / `RAG_CHUNK_OVERLAP`), embedded, and kept in an in-memory vector store.
-2. **Request:** `POST /api/chat` passes API-key auth, CSRF protection and the rate limiter. The input is then normalized and checked against prompt-injection patterns. Rejected requests are recorded in the `guardrail_events` table with the rule that matched.
-3. **Retrieval:** the `RAG_TOP_K` most similar chunks are retrieved by cosine similarity and passed to the model with the session's earlier messages and a system prompt that limits answers to the context.
-4. **Response:** email addresses, phone numbers and street addresses are replaced, links outside `ALLOWED_LINK_PREFIXES` and the context files are removed (each change is recorded in `guardrail_events`), the text is truncated to `MAX_RESPONSE_LENGTH`, and both sides of the exchange are stored in SQLite under the session ID.
+2. **Request:** `POST /api/chat` passes API-key auth, CSRF protection and the rate limiter. The input is then normalized and checked against prompt-injection patterns. A match is recorded in the `guardrail_events` table and, by default, still answered (`INJECTION_FILTER_MODE`); empty and oversized messages are rejected and recorded.
+3. **Retrieval:** the `RAG_TOP_K` most similar chunks are retrieved by cosine similarity and passed to the model with the session's last 20 messages and a system prompt that limits answers to the context.
+4. **Response:** a response that recites the system prompt is replaced with a refusal; email addresses, phone numbers and street addresses are replaced, links outside `ALLOWED_LINK_PREFIXES` and the context files are removed (each change is recorded in `guardrail_events`), the text is truncated to `MAX_RESPONSE_LENGTH`, and both sides of the exchange are stored in SQLite under the session ID.
 
 Source layout: `src/routes` (HTTP), `src/middleware` (auth, rate limit, security), `src/services` (`rag.ts`, `llm.ts`, `guardrails.ts`, `outputFilter.ts`), `src/db` (SQLite).
 

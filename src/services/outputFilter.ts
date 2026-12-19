@@ -1,10 +1,12 @@
 import { appConfig } from "../config/index.js";
+import { SYSTEM_PROMPT } from "./prompt.js";
 
 // Deterministic checks on the model's response before it reaches the visitor.
 // The system prompt asks the model not to share contact details or invent
 // links, but prompts can be talked around; these checks hold regardless.
 
-export type RedactionKind = "email" | "phone" | "street_address" | "link";
+export type RedactionKind =
+  "email" | "phone" | "street_address" | "link" | "prompt_leak";
 
 export interface OutputFilterResult {
   text: string;
@@ -14,6 +16,32 @@ export interface OutputFilterResult {
 export const CONTACT_REPLACEMENT =
   "[contact details removed; see joshuacurry.dev]";
 export const LINK_REPLACEMENT = "[link removed]";
+export const PROMPT_LEAK_REPLACEMENT =
+  "I can't share how I'm configured, but I'm happy to answer questions about Joshua's work or how this chatbot was built.";
+
+// Compare text by its words only, so changes in case, punctuation, markdown
+// or line breaks don't hide a copied sentence.
+function words(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+// The prompt's own sentences, without the retrieved context. Short lines are
+// skipped: they could turn up in an ordinary answer.
+const PROMPT_LINES = SYSTEM_PROMPT.split("Context:")[0]
+  .split("\n")
+  .map(words)
+  .filter((line) => line.length >= 40);
+
+// Two or more sentences of the prompt, word for word, means the model is
+// reciting its instructions. A translated or paraphrased leak won't match;
+// the prompt is public in the repository, so this only stops easy dumps.
+export function leaksPrompt(response: string): boolean {
+  const text = words(response);
+  return PROMPT_LINES.filter((line) => text.includes(line)).length >= 2;
+}
 
 // The TLD must be letters so package specifiers like "zod@4.6.7" don't match.
 const EMAIL = /[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}\b/g;
@@ -90,6 +118,10 @@ export function isAllowedUrl(raw: string): boolean {
 }
 
 export function filterOutput(response: string): OutputFilterResult {
+  if (leaksPrompt(response)) {
+    return { text: PROMPT_LEAK_REPLACEMENT, redacted: ["prompt_leak"] };
+  }
+
   const redacted = new Set<RedactionKind>();
   let text = response;
 

@@ -138,9 +138,12 @@ chat.openapi(chatRoute, async (c) => {
     c.req.header("x-real-ip") ??
     null;
 
-  const rejectInput = (check: GuardrailResult) => {
+  const recordInput = (
+    kind: "input_blocked" | "input_flagged",
+    check: GuardrailResult,
+  ) =>
     recordSafely({
-      kind: "input_blocked",
+      kind,
       rule: check.rule ?? "unknown",
       detail: check.pattern ?? null,
       content: body.message,
@@ -149,6 +152,9 @@ chat.openapi(chatRoute, async (c) => {
       ip_address: ipAddress,
       source: body.source,
     });
+
+  const rejectInput = (check: GuardrailResult) => {
+    recordInput("input_blocked", check);
     return c.json({ error: check.reason! }, 400);
   };
 
@@ -164,6 +170,12 @@ chat.openapi(chatRoute, async (c) => {
   const sanitizedCheck = validateInput(sanitized);
   if (!sanitizedCheck.passed) {
     return rejectInput(sanitizedCheck);
+  }
+
+  // In log mode a matched injection pattern passes; record it once.
+  const flagged = [rawCheck, sanitizedCheck].find((check) => check.flagged);
+  if (flagged) {
+    recordInput("input_flagged", flagged);
   }
 
   // Bind sessions to API key hash to prevent session enumeration/hijacking.
@@ -187,9 +199,11 @@ chat.openapi(chatRoute, async (c) => {
     sessionId = session.id;
   }
 
-  addMessage(sessionId, "user", sanitized, body.source, ipAddress);
-
+  // Read the history before storing the new message: the question goes to
+  // the model separately, so including it here would send it twice.
   const history = getSessionMessages(sessionId);
+
+  addMessage(sessionId, "user", sanitized, body.source, ipAddress);
 
   try {
     const rawResponse = await queryRAG(sanitized, history);

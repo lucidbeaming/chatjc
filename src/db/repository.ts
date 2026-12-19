@@ -80,10 +80,13 @@ export function getSessionMessages(
   limit: number = 20,
 ): Message[] {
   const db = getDb();
+  // The most recent `limit` messages, oldest first.
   return db
     .prepare(
-      `SELECT * FROM messages WHERE session_id = ?
-       ORDER BY timestamp ASC LIMIT ?`,
+      `SELECT * FROM (
+         SELECT *, rowid AS seq FROM messages WHERE session_id = ?
+         ORDER BY timestamp DESC, seq DESC LIMIT ?
+       ) ORDER BY timestamp ASC, seq ASC`,
     )
     .all(sessionId, limit) as Message[];
 }
