@@ -29,7 +29,8 @@ export function runMigrations(db: Database.Database): void {
     -- Requests rejected or flagged by the input checks (with their text)
     -- and responses changed by the output filter (kinds only, not the
     -- removed text). Blocked requests are not stored in messages, so this table is
-    -- the only record of them.
+    -- the only record of them. Rows are kept indefinitely by design; see
+    -- "Stored data and retention" in the README.
     CREATE TABLE IF NOT EXISTS guardrail_events (
       id TEXT PRIMARY KEY,
       timestamp TEXT NOT NULL,

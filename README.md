@@ -245,6 +245,18 @@ That's why `package.json` includes both the Mistral and OpenAI SDKs: each one is
 3. **Retrieval:** the `RAG_TOP_K` most similar chunks are retrieved by cosine similarity and passed to the model with the session's last 20 messages and a system prompt that limits answers to the context.
 4. **Response:** a response that recites the system prompt is replaced with a refusal; email addresses, phone numbers and street addresses are replaced, links outside `ALLOWED_LINK_PREFIXES` and the context files are removed (each change is recorded in `guardrail_events`), the text is truncated to `MAX_RESPONSE_LENGTH`, and both sides of the exchange are stored in SQLite under the session ID.
 
+### Stored data and retention
+
+Everything is kept indefinitely, on purpose: the database is the record used to review how the chatbot is used and attacked. There is no cleanup job.
+
+| Table | What it holds |
+|---|---|
+| `sessions` | Session ID, source, the client IP (when the caller forwards it), created/last-active times |
+| `messages` | Every question and answer, with the client IP on user messages |
+| `guardrail_events` | Rejected (`input_blocked`) and pattern-matched (`input_flagged`) messages with their text (first 2,000 characters) and IP; filtered responses (`output_filtered`) with only the kinds removed, never the removed text |
+
+Growth is bounded by the request limits in front of it. A request adds at most two `messages` rows (a question of up to `MAX_INPUT_LENGTH` characters and an answer of up to `MAX_RESPONSE_LENGTH`) and one `guardrail_events` row, about 5 KB in the worst case. With the joshuacurry.dev proxy's limit of 500 chat requests a day, that is at most about 2.5 MB a day; actual use has been tens of messages a month. If a deployment needs a retention period, delete old rows by time: `timestamp` in `messages` and `guardrail_events` (both indexed), `last_active_at` in `sessions`.
+
 Source layout: `src/routes` (HTTP), `src/middleware` (auth, rate limit, security), `src/services` (`rag.ts`, `llm.ts`, `guardrails.ts`, `outputFilter.ts`), `src/db` (SQLite).
 
 ## Testing
