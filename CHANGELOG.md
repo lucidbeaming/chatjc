@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Removed
+- Unused `langchain` package and its LangGraph dependencies; the code uses only the `@langchain/*` packages (#31)
+
 ## [1.2.0] - 2026-11-23
 
 Dependencies brought current (npm audit: 0, from 1 critical and 12 high), with Node 22+ now required. Fixes the crash on first start, the CLI's port and the OpenAPI version, and the README's configuration now matches the code.
